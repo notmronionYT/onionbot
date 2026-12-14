@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+data/
+logs/
+*.sqlite*
+*.log
+*.pem
+wgcf*
+tunnel.token
