@@ -1,0 +1,23 @@
+services:
+  panel:
+    build:
+      context: .
+      target: panel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - state:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    environment:
+      HOME: /data
+      ENGINE: native
+      ALLOW_NATIVE_EXEC: "0"
+    pids_limit: 512
+    stop_grace_period: 30s
+volumes:
+  state:
