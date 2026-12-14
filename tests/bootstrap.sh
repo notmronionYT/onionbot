@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 for f in install.sh ops/*.sh tests/*.sh; do bash -n "$f"; done
 source install.sh
+check_release .
+for f in server.js lib/*.js public/app.js; do node --check "$f"; done
 sample=eyJaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa==
 [[ $(parse_token "$sample") == "$sample" ]]
 [[ $(parse_token "cloudflared tunnel run --token '$sample'") == "$sample" ]]

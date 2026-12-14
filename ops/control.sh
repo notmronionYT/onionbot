@@ -51,12 +51,6 @@ case ${1:-start} in
       done
     }
     watch_service panel node server.js &
-    if [[ -s $PANEL_DATA/tunnel.token ]]; then
-      watch_service tunnel cloudflared tunnel --no-autoupdate run --token-file "$PANEL_DATA/tunnel.token" &
-    fi
-    if [[ -f $PANEL_DATA/warp.enabled ]]; then
-      watch_service warp wireproxy -c "$PANEL_DATA/wireproxy.conf" &
-    fi
     wait ;;
   *) echo 'Usage: onion-panel start|status|reset-admin' >&2; exit 2 ;;
 esac

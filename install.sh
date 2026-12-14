@@ -14,7 +14,7 @@ parse_token(){
 }
 check_release(){
   local f
-  for f in package.json package-lock.json Dockerfile ops/{release.py,control.sh,setup.sh} server.js lib/{db,ptyManager,fileManager,tunnelManager,engine,auth,scheduler}.js public/{index.html,app.js,styles.css}; do
+  for f in package.json package-lock.json Dockerfile ops/{release.py,extract.py,control.sh,setup.sh} server.js lib/{db,ptyManager,fileManager,tunnelManager,engine,auth,scheduler}.js public/{index.html,app.js,styles.css,utilities.css}; do
     [[ -s $1/$f ]] || die "Incomplete release ($f missing). Install after backend and UI are published."
   done
 }
@@ -57,10 +57,10 @@ if (( EUID == 0 )); then
   export DEBIAN_FRONTEND=noninteractive
   if command -v apt-get >/dev/null; then
     apt-get update
-    apt-get install -y --no-install-recommends ca-certificates git curl wget unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 python3 python3-venv python3-pip util-linux passwd coreutils
+    apt-get install -y --no-install-recommends ca-certificates bubblewrap procps libarchive-tools git curl wget unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 python3 python3-venv python3-pip util-linux passwd coreutils
     useradd -r -U -M -d "$base" -s /bin/false onionpanel
   elif command -v apk >/dev/null; then
-    apk add --no-cache ca-certificates bash git curl wget unzip zip tar gzip bzip2 xz 7zip build-base sqlite python3 py3-pip py3-virtualenv nodejs npm util-linux util-linux-misc coreutils
+    apk add --no-cache ca-certificates bubblewrap procps libarchive bash git curl wget unzip zip tar gzip bzip2 xz 7zip build-base sqlite python3 py3-pip py3-virtualenv nodejs npm util-linux util-linux-misc coreutils
     adduser -S -D -H -h "$base" -s /bin/false onionpanel
   else
     die 'Automatic system package setup requires apt or apk. Use an unprivileged account with dependencies installed.'

@@ -1,13 +1,16 @@
 {
   "name": "onion-bot-panel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Multi-runtime bot hosting control plane",
-  "engines": {"node": ">=22.16.0"},
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "scripts": {
     "start": "node server.js",
     "reset-admin": "node server.js reset-admin",
-    "test": "bash tests/bootstrap.sh"
+    "test": "bash tests/bootstrap.sh && node tests/integration.js",
+    "css": "tailwindcss -i ops/utilities.css -o public/utilities.css --content \"./public/*.{html,js}\" --minify"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
@@ -22,6 +25,10 @@
     "node-cron": "^4.2.1",
     "ws": "^8.18.2"
   },
-  "optionalDependencies": {"node-pty": "^1.1.0"},
-  "devDependencies": {"tailwindcss": "3.4.17"}
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
 }

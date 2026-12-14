@@ -3,7 +3,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates python3 python3-pip python3-venv git curl wget bash \
     unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 \
-    util-linux tini && rm -rf /var/lib/apt/lists/* && \
+    util-linux procps libarchive-tools tini && rm -rf /var/lib/apt/lists/* && \
     npm install -g pnpm@10
 USER node
 WORKDIR /home/node/workspace
