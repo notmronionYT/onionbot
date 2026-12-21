@@ -50,6 +50,48 @@ can_resume(){
   [[ $(stat -c %u "$cli") == "$EUID" && $(stat -c %u "$recover") == "$EUID" ]] || return 1
   grep -Fq -- "$base/app/ops/control.sh" "$cli" && grep -Fq -- "$cli start" "$recover"
 }
+# Some hosted shells report uid 0 through libc while the kernel has already
+# assigned a single unprivileged identity. Verify that identity on every exec.
+container_guard(){
+  cat <<'PY'
+import os, sys
+
+def identity():
+    with open("/proc/self/status", encoding="ascii", errors="replace") as stream:
+        info = dict(line.split(":", 1) for line in stream if ":" in line)
+    uids = tuple(map(int, info["Uid"].split()))
+    gids = tuple(map(int, info["Gid"].split()))
+    groups = sorted(map(int, info["Groups"].split()))
+    if len(uids) != 4 or len(gids) != 4 or len(set(uids)) != 1 or len(set(gids)) != 1:
+        raise ValueError("mixed real/effective/saved/filesystem IDs")
+    if min(uids + gids) <= 0 or 0 in groups:
+        raise ValueError("kernel reports UID 0, GID 0 or supplementary group 0")
+    if any(int(info[k], 16) for k in ("CapEff", "CapPrm", "CapInh", "CapAmb")):
+        raise ValueError("kernel reports retained capabilities")
+    return str(uids[0]) + ":" + str(gids[0]) + ":" + ",".join(map(str, groups))
+
+try:
+    actual = identity()
+    if sys.argv[1] == "probe":
+        print(actual)
+    else:
+        if sys.argv[1] != actual:
+            raise ValueError("kernel identity changed since setup")
+        os.chdir("/")
+        os.execv(sys.argv[2], sys.argv[2:])
+except (OSError, ValueError, KeyError) as exc:
+    sys.exit("Container identity check: " + str(exc))
+PY
+}
+kernel_runner(){
+  local guard principal
+  guard=$(container_guard)
+  principal=$(/usr/bin/python3 -I -S -c "$guard" probe) || return 1
+  run=(/usr/bin/python3 -I -S -c "$guard" "$principal" /usr/bin/env -i HOME="$base" USER=onionvm PATH=/usr/local/bin:/usr/bin:/bin ALLOW_NATIVE_EXEC=0)
+  "${run[@]}" /bin/true || return 1
+  echo "  Managed container · verified kernel identity ${principal%:*}."
+  echo '  Native bot execution is disabled in this mode. Use a usable Docker engine for bots.'
+}
 service_runner(){
   local uid=$1 gid=$2
   [[ $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[1-9][0-9]*$ ]] || die 'Invalid onionvm service identity'
@@ -70,8 +112,12 @@ try:
                 raise
     os.setgid(gid)
     os.setuid(uid)
-    if os.getresuid() != (uid,)*3 or os.getresgid() != (gid,)*3 or not set(os.getgroups()).issubset(groups):
-        raise RuntimeError("service identity could not be verified")
+    if os.getresuid() != (uid,)*3:
+        raise RuntimeError("UID mismatch: expected %d, got %s" % (uid, os.getresuid()))
+    if os.getresgid() != (gid,)*3:
+        raise RuntimeError("GID mismatch: expected %d, got %s" % (gid, os.getresgid()))
+    if not set(os.getgroups()).issubset(groups):
+        raise RuntimeError("Unexpected supplementary groups: %s" % os.getgroups())
     os.chdir("/")
     os.execv(sys.argv[3], sys.argv[3:])
 except (OSError, RuntimeError) as exc:
@@ -84,7 +130,7 @@ PY
     echo '  setpriv unavailable. Checking standard setgid/setuid service launch.'
     run=(/usr/bin/python3 -I -S -c "$drop" "$uid" "$gid" "${clean[@]}")
     "${run[@]}" /bin/sh -c 'test "$(id -u)" = "$1" && test "$(id -g)" = "$2"' sh "$uid" "$gid" ||
-      die 'Host restricts service identities. Use a provider shell logged in as a non-root user with a writable HOME and run the installer there. No root panel started.'
+      { awk '/^(Uid|Gid|Groups|CapEff|CapPrm):/{print}' /proc/self/status >&2; die 'No verified service identity. Use a non-root provider shell with a writable HOME. No root panel started.'; }
   fi
   echo "  Verified onionvm service identity ($uid:$gid)"
 }
@@ -115,7 +161,9 @@ if can_resume; then
   trap 'rm -f -- "$setup"' EXIT
   curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/notmronionYT/onionbot/onion-vm/ops/setup.sh -o "$setup"
   bash -n "$setup"
-  if [[ -s $base/data/wgcf-account.toml || ${ONION_WARP:-} == yes ]]; then
+  if [[ ${ONION_WARP:-} == no ]]; then
+    warp=no
+  elif [[ -s $base/data/wgcf-account.toml || ${ONION_WARP:-} == yes ]]; then
     warp=yes
   elif [[ -t 0 || -t 1 ]] && { true </dev/tty; } 2>/dev/null; then
     read -rp '  Enable WARP and accept https://www.cloudflare.com/application/terms/ ? [y/N] ' answer </dev/tty || answer=no
@@ -187,7 +235,12 @@ if (( EUID == 0 )); then
   fi
   uid=$(id -u onionvm)
   gid=$(id -g onionvm)
-  service_runner "$uid" "$gid"
+  # Probe only from the original process, never trust an incomplete UID switch.
+  if /usr/bin/python3 -I -S -c "$(container_guard)" probe >/dev/null 2>&1; then
+    kernel_runner || die "Cannot verify provider account"
+  else
+    service_runner "$uid" "$gid"
+  fi
 else
   echo 'Non-root installation uses preinstalled OS packages.'
 fi
