@@ -34,7 +34,7 @@ prompt_tunnel(){
 }
 check_release(){
   local f
-  for f in package.json package-lock.json Dockerfile ops/{drive.py,activate.sh,recover.py,release.py,extract.py,control.sh,setup.sh} server.js lib/{cloud,db,ptyManager,fileManager,tunnelManager,engine,auth,scheduler}.js public/{cloud.js,index.html,app.js,styles.css,utilities.css}; do
+  for f in package.json package-lock.json Dockerfile ops/{binaries.sh,releases.json,drive.py,activate.sh,recover.py,release.py,extract.py,control.sh,setup.sh} server.js lib/{cloud,db,ptyManager,fileManager,tunnelManager,engine,auth,scheduler}.js public/{cloud.js,index.html,app.js,styles.css,utilities.css}; do
     [[ -s $1/$f ]] || die "Incomplete release ($f missing). Install after backend and UI are published."
   done
 }
@@ -81,17 +81,19 @@ if (( EUID == 0 )); then
 fi
 step "03  ·  Cloudflare connector"
 mkdir "$tmp/bin"
-if command -v cloudflared >/dev/null && cloudflared tunnel run --help 2>&1 | grep -- '--token-file' >/dev/null; then
-  cp "$(command -v cloudflared)" "$tmp/bin/cloudflared"
-else
-  python3 "$tmp/src/ops/release.py" cloudflared "$arch" "$tmp/bin"
+source "$tmp/src/ops/binaries.sh"
+connector=ready
+if ! install_panel_binary cloudflared "$arch" "$tmp/bin" "$tmp/src"; then
+  connector=missing
+  echo '  Connector unavailable. Continuing locally. After installation run onion-vm tunnel to retry.'
 fi
-chmod 755 "$tmp/bin/cloudflared"
-"$tmp/bin/cloudflared" --version
+if ! install_panel_binary restic "$arch" "$tmp/bin" "$tmp/src"; then
+  echo '  Backup engine unavailable. Run onion-vm repair before using backups.'
+fi
 step "04  ·  Public access"
 token= warp=no
 if [[ -t 0 || -t 1 ]] && { true </dev/tty; } 2>/dev/null; then
-  prompt_tunnel </dev/tty
+  if [[ $connector == ready ]]; then prompt_tunnel </dev/tty; fi
   read -rp '  Enable WARP and accept https://www.cloudflare.com/application/terms/ ? [y/N] ' answer </dev/tty || answer=no
   [[ $answer != [yY] && $answer != yes ]] || warp=yes
 fi

@@ -1,39 +1,49 @@
-"""Install a single release asset after checking GitHub's SHA-256 digest."""
+"""Install a pinned Linux binary without any release discovery API calls."""
+import bz2
 import hashlib
 import json
 import os
-import pathlib
-import re
+from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
 
-tool, arch, dest = sys.argv[1:]
-repo, pattern = {
-    'cloudflared': ('cloudflare/cloudflared', f'cloudflared-linux-{arch}'),
-    'wgcf': ('ViRb3/wgcf', rf'wgcf_[0-9.]+_linux_{arch}'),
-    'wireproxy': ('windtf/wireproxy', rf'wireproxy_linux_{arch}\.tar\.gz')
-}[tool]
-with urllib.request.urlopen(f'https://api.github.com/repos/{repo}/releases/latest', timeout=45) as response:
-    assets = json.load(response)['assets']
-asset, = [a for a in assets if re.fullmatch(pattern, a['name'])]
-target = pathlib.Path(dest) / tool
-with tempfile.TemporaryDirectory(dir=dest) as tmp:
-    src = pathlib.Path(tmp) / 'asset'
-    sha = hashlib.sha256()
-    with urllib.request.urlopen(asset['browser_download_url'], timeout=90) as response, src.open('wb') as out:
-        while chunk := response.read(1024 * 128):
-            sha.update(chunk)
-            out.write(chunk)
-    if asset.get('digest') != 'sha256:' + sha.hexdigest():
-        sys.exit(f'{tool} missing or incorrect GitHub SHA-256 digest')
-    if tool == 'wireproxy':
-        with tarfile.open(src, 'r:gz') as archive:
-            item, = [m for m in archive if m.isfile() and pathlib.Path(m.name).name == tool]
-            src = pathlib.Path(tmp) / tool
-            with archive.extractfile(item) as inp, src.open('wb') as out:
+
+def install(tool, arch, dest):
+    pins = json.loads(Path(__file__).with_name("releases.json").read_text())
+    asset = pins[tool][arch]
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        src = Path(tmp) / "asset"
+        binary = Path(tmp) / tool
+        subprocess.run([
+            "curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+            "--retry", "3", "--retry-delay", "2", "--connect-timeout", "15",
+            "--max-time", "240", "-o", str(src), asset["url"]
+        ], check=True)
+        digest = hashlib.sha256()
+        with src.open("rb") as inp:
+            for block in iter(lambda: inp.read(131072), b""):
+                digest.update(block)
+        if digest.hexdigest() != asset["sha256"]:
+            raise ValueError("SHA-256 mismatch, downloaded file discarded")
+        if tool == "wireproxy":
+            with tarfile.open(src, "r:gz") as archive:
+                item, = [m for m in archive if m.isfile() and Path(m.name).name == tool]
+                with archive.extractfile(item) as inp, binary.open("wb") as out:
+                    shutil.copyfileobj(inp, out)
+        elif tool == "restic":
+            with bz2.open(src, "rb") as inp, binary.open("wb") as out:
                 shutil.copyfileobj(inp, out)
-    os.chmod(src, 0o755)
-    os.replace(src, target)
+        else:
+            src.rename(binary)
+        binary.chmod(0o755)
+        os.replace(binary, Path(dest) / tool)
+
+
+if __name__ == "__main__":
+    try:
+        install(*sys.argv[1:])
+    except (KeyError, OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError) as exc:
+        sys.exit("Could not install {}: {}".format(sys.argv[1], exc))

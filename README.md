@@ -120,3 +120,9 @@ The setup defaults to hourly backups and seven retained snapshots per hostname, 
 On the destination install Onion VM, run `onion-vm drive`, reconnect to the same remote folder with the original password and leave NEW blank. Select manual scheduling until migration is finished. In Master backup choose Restore a copy for a Panel snapshot. Stop bots and run the exact `onion-vm activate restored-...` command displayed after verification. The current data is retained in a recovery directory. Activation preserves the destination tunnel token and resets sessions, auto-start and schedules. Recheck credentials and DNS, enable jobs and configure scheduling again. Restore VPS files separately, review the verified copy and place the files in the correct directories with appropriate ownership. Keep the previous machine until recovery is confirmed.
 
 Appearance controls include the Graphite palette, custom canvas and card colors, background image URL or upload, wallpaper darkness, logo, favicon, links, footer and announcement. Branding assets are visible before authentication. Use only public images.
+
+### Shared VPS download recovery
+
+The installer uses versioned release URLs and SHA-256 values from ops/releases.json. It makes no GitHub API discovery requests for cloudflared, wgcf, wireproxy or restic. On older systems including Ubuntu 20.04, restic below 0.14 is supplemented by a newer binary in the panel account's bin directory. System binaries are left untouched.
+
+If the connector cannot be downloaded, setup continues locally without asking for a token. Run `onion-vm tunnel` to fetch the connector and enter the token later. Use `onion-vm repair` to retry both connector and backup binary provisioning. A provider must allow outbound downloads from GitHub release assets. Network access and namespace permissions vary on container hosts.

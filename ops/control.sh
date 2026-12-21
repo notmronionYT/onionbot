@@ -9,10 +9,22 @@ export ENGINE=native
 if command -v docker >/dev/null && timeout 8 docker info >/dev/null 2>&1; then
   export ENGINE=docker
 fi
+ensure_binary(){
+  local arch
+  case $(uname -m) in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) return 1 ;;
+  esac
+  source ops/binaries.sh
+  install_panel_binary "$1" "$arch" "$PANEL_HOME/bin" "$PANEL_HOME/app"
+}
 case ${1:-start} in
-  drive) exec python3 ops/drive.py ;;
+  repair) ensure_binary cloudflared; ensure_binary restic ;;
+  drive) ensure_binary restic; exec python3 ops/drive.py ;;
   activate) exec bash ops/activate.sh "${2:-}" ;;
   tunnel)
+    ensure_binary cloudflared
     source install.sh
     prompt_tunnel
     if [[ -n $token ]]; then
@@ -63,5 +75,5 @@ case ${1:-start} in
     }
     watch_service panel node server.js &
     wait ;;
-  *) echo 'Usage: onion-vm start|status|reset-admin|tunnel|drive|activate' >&2; exit 2 ;;
+  *) echo 'Usage: onion-vm start|status|reset-admin|tunnel|drive|activate|repair' >&2; exit 2 ;;
 esac
