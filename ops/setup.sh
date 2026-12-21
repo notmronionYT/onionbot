@@ -16,7 +16,6 @@ python3 -m venv data/venv-test
 data/venv-test/bin/python -m pip --version
 rm -rf data/venv-test
 (cd app && npm ci --omit=dev --no-audit --no-fund)
-python3 app/ops/release.py cloudflared "$1" bin
 if [[ $2 == yes ]]; then
   for tool in wgcf wireproxy; do python3 app/ops/release.py "$tool" "$1" bin; done
   (

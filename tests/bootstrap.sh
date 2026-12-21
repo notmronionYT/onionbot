@@ -17,3 +17,10 @@ if (check_release "$work") 2>/dev/null; then exit 1; fi
 node -e 'for(const name of Object.keys(require("./package.json").dependencies)) require("fs").accessSync("node_modules/"+name)'
 python3 -c 'import ast; ast.parse(open("ops/release.py").read())'
 echo 'Bootstrap checks passed'
+[[ $(parse_token "sudo cloudflared service install $sample") == "$sample" ]]
+[[ $(parse_token " TUNNEL_TOKEN=$sample ") == "$sample" ]]
+prompt_tunnel >/dev/null <<<"retry
+cloudflared tunnel run --token $sample"
+[[ $token == "$sample" ]]
+prompt_tunnel >/dev/null <<<""
+[[ -z $token ]]

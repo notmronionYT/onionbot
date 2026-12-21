@@ -170,6 +170,25 @@ function dialog(title, body, fn, action = "Save", wide = false) {
 function theme(s) {
   document.title = s.name;
   $("#icon").href = s.favicon || s.logo || "data:,";
+  const style = document.documentElement.style;
+  style.setProperty("--bg", s.canvas);
+  style.setProperty("--panel", s.surface);
+  style.setProperty("--shade", s.background ? Number(s.shade) / 100 : 0);
+  const bg = s.background || "";
+  style.setProperty(
+    "--wall",
+    /^(https:\/\/|data:image\/)/i.test(bg)
+      ? "url(" + JSON.stringify(bg) + ")"
+      : "none",
+  );
+  const rgb = s.primary
+    .slice(1)
+    .match(/../g)
+    .map((n) => parseInt(n, 16));
+  style.setProperty(
+    "--on-primary",
+    rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 156 ? "#09090b" : "#fff",
+  );
   document.documentElement.style.setProperty("--p", s.primary);
   document.documentElement.style.setProperty("--a", s.accent);
 }
@@ -1288,7 +1307,7 @@ function branding() {
     title("Appearance") +
       '<form id="theme"><div class="two"><div class="card"><h2>Identity</h2>' +
       field("name", "Panel name", s.name) +
-      ["logo", "favicon"]
+      ["logo", "favicon", "background"]
         .map(
           (k) =>
             field(k, k + " URL", s[k]) +
@@ -1304,6 +1323,19 @@ function branding() {
       field("primary", "Primary", s.primary, "color") +
       field("accent", "Accent", s.accent, "color") +
       '</div><div class="row">' +
+      field("canvas", "Canvas", s.canvas, "color") +
+      field("surface", "Card surface", s.surface, "color") +
+      "</div>" +
+      field(
+        "shade",
+        "Wallpaper darkness",
+        s.shade,
+        "range",
+        'min="0" max="95"',
+      ) +
+      "<div>" +
+      '</div><div class="row">' +
+      btn("graphite", "Graphite") +
       btn("violet", "Violet") +
       btn("ocean", "Ocean") +
       btn("rose", "Rose") +
@@ -1317,11 +1349,17 @@ function branding() {
   const f = $("#theme");
   f.oninput = () => theme(formData(f));
   for (const [key, p, a] of [
+    ["graphite", "#63666d", "#d6dadf"],
     ["violet", "#9366ff", "#49e7bc"],
     ["ocean", "#2979fd", "#73e7ff"],
     ["rose", "#df487a", "#ffbc7a"],
   ])
     $("#" + key).onclick = () => {
+      if (key === "graphite") {
+        f.elements.canvas.value = "#09090b";
+        f.elements.surface.value = "#19191c";
+        f.elements.shade.value = 65;
+      }
       f.elements.primary.value = p;
       f.elements.accent.value = a;
       f.oninput();
@@ -1351,7 +1389,14 @@ async function networking() {
       '<div class="two"><form id="tunnel" class="card"><h2>Cloudflare Tunnel · ' +
       esc(n.tunnel) +
       "</h2><p>Point your public hostname to http://127.0.0.1:8080.</p>" +
-      field("token", "Token or tunnel command", "", "password") +
+      field(
+        "token",
+        "Token or tunnel command",
+        "",
+        "password",
+        "autocomplete=off",
+      ) +
+      btn("showToken", "Show pasted token") +
       '<div class="row">' +
       submit("Connect") +
       btn("restart", "Restart") +
@@ -1369,6 +1414,12 @@ async function networking() {
   const send = async (d) => {
     await api("admin/network", d);
     await networking();
+  };
+  $("#showToken").onclick = () => {
+    const t = $("#tunnel [name=token]");
+    t.type = t.type === "text" ? "password" : "text";
+    $("#showToken").textContent =
+      t.type === "text" ? "Hide token" : "Show pasted token";
   };
   bind("#tunnel", (d) => send({ ...d, action: "save" }));
   $("#restart").onclick = () => send({ action: "restart" });

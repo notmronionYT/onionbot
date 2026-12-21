@@ -10,6 +10,17 @@ if command -v docker >/dev/null && timeout 8 docker info >/dev/null 2>&1; then
   export ENGINE=docker
 fi
 case ${1:-start} in
+  drive) exec python3 ops/drive.py ;;
+  activate) exec bash ops/activate.sh "${2:-}" ;;
+  tunnel)
+    source install.sh
+    prompt_tunnel
+    if [[ -n $token ]]; then
+      file=$(mktemp "$PANEL_DATA/tunnel.XXXXXX")
+      printf '%s' "$token" > "$file"
+      mv "$file" "$PANEL_DATA/tunnel.token"
+      echo 'Token saved. Check Networking in a moment.'
+    fi ;;
   reset-admin|init-admin) exec node server.js "$1" ;;
   status) echo "Engine $ENGINE"; exec curl -fsS --max-time 5 http://127.0.0.1:8080/healthz ;;
   start)
@@ -52,5 +63,5 @@ case ${1:-start} in
     }
     watch_service panel node server.js &
     wait ;;
-  *) echo 'Usage: onion-vm start|status|reset-admin' >&2; exit 2 ;;
+  *) echo 'Usage: onion-vm start|status|reset-admin|tunnel|drive|activate' >&2; exit 2 ;;
 esac

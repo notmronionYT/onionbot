@@ -84,7 +84,7 @@ app.use(
       );
     next();
   },
-  express.json({ limit: "3mb" }),
+  express.json({ limit: "4mb" }),
 );
 app.get(
   "/api/session",
@@ -352,13 +352,23 @@ app.post(
   "/api/admin/settings",
   json(({ user, body: q }) => {
     const s = { ...quotas(q), signup: !!q.signup, name: text(q.name, 48) };
-    for (const k of ["primary", "accent"]) {
+    s.shade = number(q.shade ?? 65, 0, 95);
+    q.canvas ??= "#09090b";
+    q.surface ??= "#19191c";
+    for (const k of ["primary", "accent", "canvas", "surface"]) {
       check(/^#[a-f0-9]{6}$/i.test(q[k]));
       s[k] = q[k];
     }
-    for (const k of ["logo", "favicon", "support", "banner", "footer"]) {
+    for (const k of [
+      "logo",
+      "favicon",
+      "background",
+      "support",
+      "banner",
+      "footer",
+    ]) {
       const v = String(q[k] || "");
-      if (["logo", "favicon", "support"].includes(k) && v)
+      if (["logo", "favicon", "background", "support"].includes(k) && v)
         check(
           /^https:\/\//.test(v) ||
             (k !== "support" &&
@@ -367,7 +377,10 @@ app.post(
               )),
           "Use HTTPS or a PNG, JPEG, GIF or WebP upload",
         );
-      check(v.length <= (["logo", "favicon"].includes(k) ? 1100000 : 500));
+      check(
+        v.length <=
+          (["logo", "favicon", "background"].includes(k) ? 1100000 : 500),
+      );
       s[k] = v;
     }
     run("INSERT OR REPLACE INTO settings VALUES(1,?)", JSON.stringify(s));

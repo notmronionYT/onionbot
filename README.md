@@ -1,4 +1,4 @@
-# Onion VM · 0.3.0
+# Onion VM · 0.4.0
 
 Self-hosted Proxmox, EC2, website and bot dashboard for trusted operators on Linux. Express, WebSockets, SQLite, xterm.js, CodeMirror, Chart.js and locally served CSS. This is a preview release. Test on a disposable host before storing production credentials or offering public hosting.
 
@@ -95,7 +95,7 @@ Admins can create a static project, edit files in the Files tab and publish the 
 
 ## Recovery
 
-Choose independent storage in a separate failure domain. As the service account, generate a strong random password in the configured file, save a second copy in an external password manager and initialize the repository once with restic init using matching backend credentials, RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE. Restrict repository access, keep an immutable second copy, and manage retention externally. Never keep the only password on the VPS. The panel omits provider configuration, credentials and tunnel tokens from backups. Retain these separately. Bot files and application secrets are included.
+Choose independent storage in a separate failure domain. As the service account, generate a strong random password in the configured file, save a second copy in an external password manager and initialize the repository once with restic init using matching backend credentials, RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE. Restrict repository access, keep an immutable second copy, and configure retention per host and path group. Never keep the only password on the VPS. The panel omits provider configuration, credentials and tunnel tokens from backups. Retain these separately. Bot files and application secrets are included.
 
 Master backup takes a consistent SQLite export and reads live workspaces. Stop writers or export application databases first when consistency matters. The scheduler runs while the panel is online, with a five-minute minimum. Check the latest completed snapshot and perform regular test recoveries. A failed run or a lost host can leave changes after the last successful snapshot unrecoverable.
 
@@ -108,3 +108,15 @@ For independent file backups on a managed VPS, install restic there, use a separ
 The supplied ZIP contains application code. Existing deployments store their actual data separately. Stop both installations and back up both data directories. Create the destination user. Run `python3 ops/import-legacy.py /path/to/legacy/data /path/to/new/data --legacy-owner 1 --owner admin` as the service account for each explicit owner mapping. Check RAM, disk, environment and launch commands before starting. Reinstall dependencies. No legacy passwords or sessions are migrated. The importer skips workspaces already imported by ID.
 
 For a disposable native and encrypted recovery test, run `TEST_NATIVE=1 TEST_RESTIC=1 npm test` under a non-root account with restic and working Bubblewrap.
+
+## Visible tunnel input and Google Drive setup
+
+The installer verifies or downloads cloudflared before prompting. Use a private terminal. Pasted text is visible and can remain in scrollback. Paste just the tunnel token, the full service install command or a command containing --token. The installer only parses the string. It never executes the pasted command. The prompt checks the format and accepts retries. Cloudflare validates the actual credentials when connecting. Use `onion-vm tunnel` to replace the token later, or Networking for a masked field with a reveal button.
+
+Run `onion-vm drive` in an interactive terminal. In rclone config, create a remote named drive, choose Google Drive, authorize in your own browser and exit with q. For a headless VPS follow the rclone authorization instructions on a trusted desktop. Use NEW only for a new dedicated folder. Save the vault passphrase in a separate password manager. Other rclone remotes can also be selected.
+
+The setup defaults to hourly backups and seven retained snapshots per hostname, path group and tag. Enter 0 for manual scheduling or 0 for unlimited retention. Automatic cleanup requires at least two retained snapshots and runs after a successful backup and repository check. Cleanup may consume storage API bandwidth. Review warnings and test restores. Old host groups are retained when switching hosts. Optional absolute directories outside the service home are saved as separate VPS file snapshots. Only include readable data directories and consistent database exports. System packages, RAM, IPs, VM hardware and provider settings are not cloned.
+
+On the destination install Onion VM, run `onion-vm drive`, reconnect to the same remote folder with the original password and leave NEW blank. Select manual scheduling until migration is finished. In Master backup choose Restore a copy for a Panel snapshot. Stop bots and run the exact `onion-vm activate restored-...` command displayed after verification. The current data is retained in a recovery directory. Activation preserves the destination tunnel token and resets sessions, auto-start and schedules. Recheck credentials and DNS, enable jobs and configure scheduling again. Restore VPS files separately, review the verified copy and place the files in the correct directories with appropriate ownership. Keep the previous machine until recovery is confirmed.
+
+Appearance controls include the Graphite palette, custom canvas and card colors, background image URL or upload, wallpaper darkness, logo, favicon, links, footer and announcement. Branding assets are visible before authentication. Use only public images.

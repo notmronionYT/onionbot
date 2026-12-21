@@ -207,8 +207,13 @@ async function vaultPage() {
         : "Manual") +
       "</p>" +
       (s.vault
-        ? btn("backupNow", "Back up now", "primary")
-        : '<a href="https://github.com/notmronionYT/onionbot/tree/onion-vm#recovery" class="good">Configure off-site storage ↗</a>') +
+        ? btn("backupNow", "Back up now", "primary") +
+          "<p>" +
+          (s.keepLast
+            ? "Keep last " + Number(s.keepLast) + " recovery points per host"
+            : "Automatic cleanup off") +
+          "</p>"
+        : '<a href="https://github.com/notmronionYT/onionbot/tree/onion-vm#recovery" class="good"><code>onion-vm drive</code> · Connect Google Drive ↗</a>') +
       '</div><div id="points"></div>',
   );
   $("#refreshVault").onclick = vaultPage;
@@ -225,6 +230,8 @@ async function vaultPage() {
     .map(
       (x, i) =>
         '<div class="card spread"><div>' +
+        esc(x.kind + " · " + x.host) +
+        " · " +
         new Date(x.time).toLocaleString() +
         " · " +
         esc(x.id.slice(0, 12)) +
@@ -242,7 +249,20 @@ async function vaultPage() {
           )
         ) {
           const r = await call("restore", x.id);
-          alert("Recovered in " + r.target);
+          if (x.kind === "VPS files") {
+            alert(
+              "Verified VPS files restored separately in " +
+                r.target +
+                ". Review permissions and copy to the correct service directories.",
+            );
+            return;
+          }
+          alert(
+            "Verified copy in " +
+              r.target +
+              "\nOn the replacement VPS run: onion-vm activate " +
+              r.target.split("/").pop(),
+          );
         }
       }),
   );

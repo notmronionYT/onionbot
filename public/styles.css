@@ -1,9 +1,9 @@
 :root {
   color-scheme: dark;
-  --p: #4874ee;
-  --a: #49e7bc;
-  --bg: #080f19;
-  --panel: #111e2e;
+  --p: #63666d;
+  --a: #d6dadf;
+  --bg: #09090b;
+  --panel: #19191c;
   --line: #ffffff14;
   --muted: #989caf;
   --glow: color-mix(in srgb, var(--p) 16%, transparent);
@@ -42,7 +42,7 @@ select {
   display: block;
   width: 100%;
   margin: 5px 0;
-  background: #0e0f17;
+  background: #101012;
 }
 input[type="color"] {
   height: 48px;
@@ -141,7 +141,7 @@ aside {
   width: 232px;
   position: fixed;
   inset: 0 auto 0 0;
-  background: #0b1522ee;
+  background: #101012ee;
   backdrop-filter: blur(18px);
   border-right: 1px solid var(--line);
   display: flex;
@@ -179,7 +179,7 @@ aside {
 }
 .mark,
 .avatar {
-  background: linear-gradient(145deg, var(--p), #4933a1);
+  background: linear-gradient(145deg, var(--p), #303035);
   display: grid;
   place-items: center;
 }
@@ -404,7 +404,7 @@ progress {
 dialog {
   width: min(520px, 94vw);
   max-height: 92vh;
-  background: #191a26;
+  background: #1b1b1e;
 }
 dialog::backdrop {
   background: #05060bbd;
@@ -435,7 +435,7 @@ dialog.wide {
   right: 20px;
   z-index: 50;
   border-radius: 12px;
-  background: #303046;
+  background: #313136;
   padding: 15px 20px;
   max-width: 90vw;
   box-shadow: 0 8px 40px #0007;
@@ -547,4 +547,49 @@ pre {
 }
 [hidden] {
   display: none !important;
+}
+body {
+  background:
+    linear-gradient(rgb(0 0 0 / var(--shade, 0)), rgb(0 0 0 / var(--shade, 0))),
+    var(--wall, none) center/cover fixed,
+    var(--bg);
+}
+body:not(:has(#theme)) .card {
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    transform 0.2s;
+}
+.primary {
+  color: var(--on-primary, #fff);
+}
+aside {
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+}
+.hero {
+  background: linear-gradient(
+    110deg,
+    var(--panel),
+    color-mix(in srgb, var(--p) 26%, var(--panel))
+  );
+}
+.hero:before,
+.login:before {
+  opacity: 0.22;
+}
+input[type="range"] {
+  accent-color: var(--p);
+}
+.selected {
+  box-shadow: inset 3px 0 var(--a);
+}
+.selected svg {
+  color: var(--a);
+}
+.card:has(.metric) {
+  background: linear-gradient(
+    125deg,
+    var(--panel),
+    color-mix(in srgb, var(--panel) 75%, transparent)
+  );
 }

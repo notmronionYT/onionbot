@@ -62,13 +62,30 @@ async function test() {
       passwordFile,
       require("crypto").randomBytes(20).toString("hex"),
     );
+    const extra = path.join(base, "extra");
+    fs.mkdirSync(extra);
+    fs.writeFileSync(path.join(extra, "proof"), "ok");
     fs.writeFileSync(
       path.join(base, "onion-vm.json"),
-      JSON.stringify({ vault: { repository, passwordFile } }),
+      JSON.stringify({
+        vault: { repository, passwordFile, extraPaths: [extra], keepLast: 2 },
+      }),
     );
     execFileSync("restic", ["-r", repository, "-p", passwordFile, "init"]);
     await cloud.vault("backup");
-    const [item] = await cloud.vault("list");
+    await cloud.vault("backup");
+    await cloud.vault("backup");
+    const points = await cloud.vault("list");
+    assert.equal(points.length, 4);
+    const item = points.find((p) => p.kind === "Panel");
+    const restored = await cloud.vault(
+      "restore",
+      points.find((p) => p.kind === "VPS files").id,
+    );
+    assert.equal(
+      fs.readFileSync(path.join(restored.target, extra, "proof"), "utf8"),
+      "ok",
+    );
     const { target } = await cloud.vault("restore", item.id);
     assert.equal(
       fs.readFileSync(path.join(target, "bots", b.id, "index.html"), "utf8"),
