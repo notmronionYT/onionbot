@@ -200,7 +200,7 @@ function login(signup = false) {
     logo() +
     "<h1>" +
     (signup ? "Create account" : "Welcome back") +
-    "</h1><p>Manage your bots from one workspace.</p>" +
+    "</h1><p>One workspace for servers, websites and bots.</p>" +
     field("name", "Username", "", "text", "required autocomplete=username") +
     field("password", "Password", "", "password", "minlength=12 required") +
     submit(signup ? "Create account" : "Sign in") +
@@ -272,7 +272,12 @@ async function render() {
     logo() +
     '<div class="eyebrow">Workspace</div>' +
     nav("home", "Overview") +
-    nav("bots", "My bots") +
+    (u.admin
+      ? nav("fleet", "Virtual machines") +
+        nav("sites", "Websites") +
+        nav("vault", "Master backup")
+      : "") +
+    nav("bots", "Bot hosting") +
     nav("account", "Account") +
     (u.admin
       ? '<div class="eyebrow">Administration</div>' +
@@ -303,6 +308,9 @@ async function render() {
           home: "Overview",
           bots: "My bots",
           admin: "Administration",
+          fleet: "Virtual machines",
+          sites: "Websites",
+          vault: "Master backup",
           network: "Networking",
           brand: "Appearance",
           account: "Account",
@@ -326,7 +334,11 @@ async function render() {
     await api("logout", {});
     login();
   };
-  if (b) await botPage(tab || "console");
+  if (b?.runtime === "site") await sitePage(tab);
+  else if (u.admin && active === "sites") sitesPage();
+  else if (u.admin && active === "fleet") await fleetPage();
+  else if (u.admin && active === "vault") await vaultPage();
+  else if (b) await botPage(tab || "console");
   else if (u.admin && active === "admin") await admin();
   else if (u.admin && active === "brand") branding();
   else if (u.admin && active === "network") await networking();
@@ -356,7 +368,7 @@ function dashboard() {
     (active === "home"
       ? '<div class="hero card"><div class="spread"><div><p>Workspace overview</p><h1>Welcome, ' +
         esc(u.name) +
-        '</h1><span class="muted">Monitor workloads and manage deployments.</span></div>' +
+        '</h1><span class="muted">Manage your infrastructure, sites and bot deployments.</span></div>' +
         btn("new", "＋ New bot", "primary") +
         '</div></div><div class="grid" id="overview"></div><div class="card"><div class="spread"><h2>' +
         (u.admin ? "Host activity" : "Bot activity") +
@@ -364,6 +376,33 @@ function dashboard() {
       : title("My bots", btn("new", "＋ New bot", "primary"))) +
       '<div class="spread"><h2>Deployments</h2><input id="filter" placeholder="Find a bot" style="width:170px"></div><br><div class="grid" id="list"></div>',
   );
+  if (active === "home" && u.admin) {
+    const hub = document.createElement("div");
+    hub.className = "grid";
+    hub.innerHTML = [
+      ["fleet", "Virtual machines", "Proxmox & AWS EC2"],
+      [
+        "sites",
+        "Websites",
+        home.bots.filter((x) => x.runtime === "site").length + " projects",
+      ],
+      ["vault", "Master backup", "Recovery points"],
+    ]
+      .map(
+        ([k, t, d]) =>
+          '<a class="card bot" href="#' +
+          k +
+          '"><div class="spread"><span class="avatar">' +
+          svg(icons[k]) +
+          '</span><span class="good">↗</span></div><br><h3>' +
+          t +
+          "</h3><small>" +
+          d +
+          "</small></a>",
+      )
+      .join("");
+    $("#overview").before(hub);
+  }
   $("#new").onclick = createBot;
   $("#filter").oninput = botList;
   botList();
@@ -372,6 +411,7 @@ function dashboard() {
 function botList() {
   $("#list").innerHTML =
     home.bots
+      .filter((x) => x.runtime !== "site")
       .filter((x) =>
         x.name.toLowerCase().includes($("#filter").value.toLowerCase()),
       )
@@ -411,7 +451,11 @@ async function createBot() {
   dialog(
     "New bot",
     field("name", "Bot name", "", "text", "required maxlength=48") +
-      select("template", "Runtime template", home.templates) +
+      select(
+        "template",
+        "Runtime template",
+        home.templates.filter((t) => t !== "Static site"),
+      ) +
       (owners.length ? select("uid", "Owner", owners, home.user.id) : "") +
       '<div class="row">' +
       field("ram", "RAM · MB", 256, "number") +

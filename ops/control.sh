@@ -52,5 +52,5 @@ case ${1:-start} in
     }
     watch_service panel node server.js &
     wait ;;
-  *) echo 'Usage: onion-panel start|status|reset-admin' >&2; exit 2 ;;
+  *) echo 'Usage: onion-vm start|status|reset-admin' >&2; exit 2 ;;
 esac

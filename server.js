@@ -102,6 +102,7 @@ const visible = (u) =>
     ? all("SELECT id FROM bots")
     : all("SELECT id FROM bots WHERE uid=?", u.id);
 const templates = {
+  "Static site": ["site", "", "index.html"],
   "Node.js": ["node", "node index.js", "index.js"],
   "Discord.js": ["node", "node index.js", "index.js", "discord.js"],
   Baileys: ["node", "node index.js", "index.js", "@whiskeysockets/baileys"],
@@ -123,6 +124,11 @@ const templates = {
 function seed(id, key) {
   const [runtime, , entry, dep] = templates[key],
     put = (name, s) => fs.writeFileSync(path.join(dir(id), name), s);
+  if (runtime === "site")
+    return put(
+      entry,
+      "<!doctype html><meta charset=utf-8><title>My website</title><h1>My website</h1>",
+    );
   if (runtime === "node") {
     put(
       "package.json",
@@ -267,6 +273,8 @@ app.post(
       id = crypto.randomBytes(12).toString("hex");
     check(Object.hasOwn(templates, q.template));
     const [runtime, command] = templates[q.template];
+    if (runtime === "site")
+      check(user.admin && uid === user.id, "Admin only", 403);
     const c = {
       name: text(q.name, 48),
       runtime,
@@ -294,6 +302,9 @@ app.use("/api/admin", (req, res, next) => {
   check(req.user.admin, "Admin only", 403);
   next();
 });
+const cloud = require("./lib/cloud");
+cloud.routes(app, json);
+let sitesServer;
 app.get(
   "/api/admin",
   json(() => ({
@@ -378,6 +389,13 @@ app.post(
 app.use("/api/b/:id", (req, res, next) => {
   const b = bot(req.params.id);
   check(b && (req.user.admin || req.user.id === b.uid), "Bot unavailable", 404);
+  if (b.runtime === "site")
+    check(
+      req.user.admin &&
+        ["/files", "/upload", "/download", "/delete"].includes(req.path),
+      "Website workspace only",
+      403,
+    );
   req.bot = b;
   if (req.method === "POST" && !["/upload", "/files"].includes(req.path))
     audit(req.user.name, req.path, b.id);
@@ -436,6 +454,11 @@ app.post(
   json(({ bot: b }) => {
     e.idle(b.id);
     e.stop(b.id);
+    run("DELETE FROM sites WHERE id=?", b.id);
+    fs.rmSync(path.join(root, "releases", b.id), {
+      recursive: true,
+      force: true,
+    });
     run("DELETE FROM bots WHERE id=?", b.id);
     scheduler.schedule(b.id);
     for (const f of [
@@ -516,15 +539,13 @@ app.post(
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (!err.safe) console.error(err.code || err.name);
-  res
-    .status(err.safe || err.status || 500)
-    .json({
-      error: err.safe
-        ? err.message
-        : err.code === "ENOENT"
-          ? "File or executable not found"
-          : "Operation failed. Check permissions, dependencies and service logs.",
-    });
+  res.status(err.safe || err.status || 500).json({
+    error: err.safe
+      ? err.message
+      : err.code === "ENOENT"
+        ? "File or executable not found"
+        : "Operation failed. Check permissions, dependencies and service logs.",
+  });
 });
 require("./lib/ptyManager")(server);
 server.listen(
@@ -532,6 +553,7 @@ server.listen(
   process.env.HOST || "127.0.0.1",
   () => {
     network.boot();
+    sitesServer = cloud.boot();
     for (const { id } of all("SELECT id FROM bots")) {
       e.recover(id);
       scheduler.schedule(id);
@@ -542,11 +564,12 @@ server.listen(
           e.log(id, err.message);
         }
     }
-    console.log("Onion panel listening on " + server.address().port);
+    console.log("Onion VM listening on " + server.address().port);
   },
 );
 function shutdown() {
   network.close();
+  sitesServer?.close();
   for (const id of e.jobs.keys()) e.stop(id, true);
   server.close();
   setTimeout(() => process.exit(), 1000).unref();

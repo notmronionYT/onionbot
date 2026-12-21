@@ -1,6 +1,6 @@
 {
-  "name": "onion-bot-panel",
-  "version": "0.2.0",
+  "name": "onion-vm",
+  "version": "0.3.0",
   "private": true,
   "description": "Multi-runtime bot hosting control plane",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "reset-admin": "node server.js reset-admin",
-    "test": "bash tests/bootstrap.sh && node tests/integration.js",
+    "test": "bash tests/bootstrap.sh && node tests/integration.js && node tests/cloud.js",
     "css": "tailwindcss -i ops/utilities.css -o public/utilities.css --content \"./public/*.{html,js}\" --minify"
   },
   "dependencies": {

@@ -8,3 +8,5 @@ logs/
 *.pem
 wgcf*
 tunnel.token
+onion-vm.json
+vault.key

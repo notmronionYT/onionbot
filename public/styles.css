@@ -1,9 +1,9 @@
 :root {
   color-scheme: dark;
-  --p: #9366ff;
+  --p: #4874ee;
   --a: #49e7bc;
-  --bg: #0b0c12;
-  --panel: #151620;
+  --bg: #080f19;
+  --panel: #111e2e;
   --line: #ffffff14;
   --muted: #989caf;
   --glow: color-mix(in srgb, var(--p) 16%, transparent);
@@ -141,7 +141,7 @@ aside {
   width: 232px;
   position: fixed;
   inset: 0 auto 0 0;
-  background: #10111aee;
+  background: #0b1522ee;
   backdrop-filter: blur(18px);
   border-right: 1px solid var(--line);
   display: flex;

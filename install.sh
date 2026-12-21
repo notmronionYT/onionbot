@@ -14,7 +14,7 @@ parse_token(){
 }
 check_release(){
   local f
-  for f in package.json package-lock.json Dockerfile ops/{release.py,extract.py,control.sh,setup.sh} server.js lib/{db,ptyManager,fileManager,tunnelManager,engine,auth,scheduler}.js public/{index.html,app.js,styles.css,utilities.css}; do
+  for f in package.json package-lock.json Dockerfile ops/{release.py,extract.py,control.sh,setup.sh} server.js lib/{cloud,db,ptyManager,fileManager,tunnelManager,engine,auth,scheduler}.js public/{cloud.js,index.html,app.js,styles.css,utilities.css}; do
     [[ -s $1/$f ]] || die "Incomplete release ($f missing). Install after backend and UI are published."
   done
 }
@@ -27,18 +27,18 @@ case $(uname -m) in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-url=https://codeload.github.com/notmronionYT/onionbot/tar.gz/refs/heads/main
+url=https://codeload.github.com/notmronionYT/onionbot/tar.gz/refs/heads/onion-vm
 curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$tmp/src.tgz"
 mkdir "$tmp/src"
 tar -xzf "$tmp/src.tgz" -C "$tmp/src" --strip-components=1
 check_release "$tmp/src"
-base=$HOME/.local/share/onion-panel
-cli=$HOME/.local/bin/onion-panel
-recover=$HOME/start-all.sh
+base=$HOME/.local/share/onion-vm
+cli=$HOME/.local/bin/onion-vm
+recover=$HOME/start-onion-vm.sh
 if (( EUID == 0 )); then
-  base=/opt/onion-panel
-  cli=/usr/local/bin/onion-panel
-  recover=/root/start-all.sh
+  base=/opt/onion-vm
+  cli=/usr/local/bin/onion-vm
+  recover=/root/start-onion-vm.sh
 fi
 for path in "$base" "$cli" "$recover"; do
   [[ ! -e $path && ! -L $path ]] || die "Existing path $path. Use the existing recovery script or back up and relocate first."
@@ -57,26 +57,26 @@ if (( EUID == 0 )); then
   export DEBIAN_FRONTEND=noninteractive
   if command -v apt-get >/dev/null; then
     apt-get update
-    apt-get install -y --no-install-recommends ca-certificates bubblewrap procps libarchive-tools git curl wget unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 python3 python3-venv python3-pip util-linux passwd coreutils
-    useradd -r -U -M -d "$base" -s /bin/false onionpanel
+    apt-get install -y --no-install-recommends ca-certificates restic bubblewrap procps libarchive-tools git curl wget unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 python3 python3-venv python3-pip util-linux passwd coreutils
+    useradd -r -U -M -d "$base" -s /bin/false onionvm
   elif command -v apk >/dev/null; then
-    apk add --no-cache ca-certificates bubblewrap procps libarchive bash git curl wget unzip zip tar gzip bzip2 xz 7zip build-base sqlite python3 py3-pip py3-virtualenv nodejs npm util-linux util-linux-misc coreutils
-    adduser -S -D -H -h "$base" -s /bin/false onionpanel
+    apk add --no-cache ca-certificates restic bubblewrap procps libarchive bash git curl wget unzip zip tar gzip bzip2 xz 7zip build-base sqlite python3 py3-pip py3-virtualenv nodejs npm util-linux util-linux-misc coreutils
+    adduser -S -D -H -h "$base" -s /bin/false onionvm
   else
     die 'Automatic system package setup requires apt or apk. Use an unprivileged account with dependencies installed.'
   fi
   if command -v docker >/dev/null && timeout 8 docker info >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
     echo 'Docker detected. Granting the panel Docker socket access gives it host administrator power.'
     if [[ ${ONION_ALLOW_DOCKER_GROUP:-0} == 1 ]]; then
-      if command -v usermod >/dev/null; then usermod -aG docker onionpanel
-      else addgroup onionpanel docker; fi
+      if command -v usermod >/dev/null; then usermod -aG docker onionvm
+      else addgroup onionvm docker; fi
     else
       echo 'Using the service account permissions only. See README for Docker opt-in.'
     fi
   fi
-  uid=$(id -u onionpanel)
-  gid=$(id -g onionpanel)
-  run=(setpriv --reuid="$uid" --regid="$gid" --init-groups env -i HOME="$base" USER=onionpanel PATH=/usr/local/bin:/usr/bin:/bin)
+  uid=$(id -u onionvm)
+  gid=$(id -g onionvm)
+  run=(setpriv --reuid="$uid" --regid="$gid" --init-groups env -i HOME="$base" USER=onionvm PATH=/usr/local/bin:/usr/bin:/bin)
 else
   echo 'Non-root installation uses preinstalled OS packages.'
 fi
