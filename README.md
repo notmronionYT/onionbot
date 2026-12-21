@@ -126,3 +126,9 @@ Appearance controls include the Graphite palette, custom canvas and card colors,
 The installer uses versioned release URLs and SHA-256 values from ops/releases.json. It makes no GitHub API discovery requests for cloudflared, wgcf, wireproxy or restic. On older systems including Ubuntu 20.04, restic below 0.14 is supplemented by a newer binary in the panel account's bin directory. System binaries are left untouched.
 
 If the connector cannot be downloaded, setup continues locally without asking for a token. Run `onion-vm tunnel` to fetch the connector and enter the token later. Use `onion-vm repair` to retry both connector and backup binary provisioning. A provider must allow outbound downloads from GitHub release assets. Network access and namespace permissions vary on container hosts.
+
+### Resuming an interrupted Step 05
+
+Rerun the installer on the same VPS as the original user. It recognizes an interrupted pre-database setup by its two launchers and application layout, preserves the existing data and connector files, and refreshes only the runtime setup script and launchers. Review the WARP prompt again. Optional WARP provisioning failures leave the dashboard available. An existing database or supervisor lock prevents this recovery path.
+
+The installer probes the service identity before runtime installation. If setpriv cannot switch groups it tries the standard Linux setgid and setuid calls, checks real, effective and saved IDs and rejects unexpected groups. If neither method works, use an actual non-root provider login with a writable home and preinstalled packages, or a VPS permitting a dedicated service identity. This does not grant Docker or user namespace access. Run `bash tests/resume.sh` to exercise the interrupted-layout fixture under a regular user.

@@ -38,6 +38,56 @@ check_release(){
     [[ -s $1/$f ]] || die "Incomplete release ($f missing). Install after backend and UI are published."
   done
 }
+# Only resume the known pre-database installation layout. Never source files
+# from the service-owned directory in a root process.
+can_resume(){
+  [[ -d $base && ! -L $base && -d $base/data && ! -L $base/data &&
+     -d $base/app && ! -L $base/app && -f $base/app/ops/control.sh &&
+     -f $base/app/ops/setup.sh && -f $base/app/package.json &&
+     ! -e $base/data/panel.sqlite && ! -L $base/data/panel.sqlite &&
+     ! -e $base/data/controller.lock &&
+     -f $cli && ! -L $cli && -f $recover && ! -L $recover ]] || return 1
+  [[ $(stat -c %u "$cli") == "$EUID" && $(stat -c %u "$recover") == "$EUID" ]] || return 1
+  grep -Fq -- "$base/app/ops/control.sh" "$cli" && grep -Fq -- "$cli start" "$recover"
+}
+service_runner(){
+  local uid=$1 gid=$2
+  [[ $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[1-9][0-9]*$ ]] || die 'Invalid onionvm service identity'
+  # Embed this in the root-owned launcher, not the service-owned app tree.
+  local drop
+  drop=$(cat <<'PY'
+import os, sys
+uid, gid = map(int, sys.argv[1:3])
+try:
+    groups = set(os.getgrouplist("onionvm", gid))
+    if 0 in groups:
+        raise RuntimeError("onionvm must not belong to group 0")
+    if set(os.getgroups()) != groups:
+        try:
+            os.setgroups(sorted(groups))
+        except PermissionError:
+            if not set(os.getgroups()).issubset(groups):
+                raise
+    os.setgid(gid)
+    os.setuid(uid)
+    if os.getresuid() != (uid,)*3 or os.getresgid() != (gid,)*3 or not set(os.getgroups()).issubset(groups):
+        raise RuntimeError("service identity could not be verified")
+    os.chdir("/")
+    os.execv(sys.argv[3], sys.argv[3:])
+except (OSError, RuntimeError) as exc:
+    sys.exit("Cannot switch to onionvm: "+str(exc))
+PY
+)
+  local clean=(/usr/bin/env -i HOME="$base" USER=onionvm PATH=/usr/local/bin:/usr/bin:/bin)
+  run=(setpriv --reuid="$uid" --regid="$gid" --init-groups "${clean[@]}")
+  if ! "${run[@]}" /bin/sh -c 'test "$(id -u)" = "$1" && test "$(id -g)" = "$2"' sh "$uid" "$gid" 2>/dev/null; then
+    echo '  setpriv unavailable. Checking standard setgid/setuid service launch.'
+    run=(/usr/bin/python3 -I -S -c "$drop" "$uid" "$gid" "${clean[@]}")
+    "${run[@]}" /bin/sh -c 'test "$(id -u)" = "$1" && test "$(id -g)" = "$2"' sh "$uid" "$gid" ||
+      die 'Host restricts service identities. Use a provider shell logged in as a non-root user with a writable HOME and run the installer there. No root panel started.'
+  fi
+  echo "  Verified onionvm service identity ($uid:$gid)"
+}
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 [[ $(uname -s) == Linux ]] || die 'Linux required'
 case $(uname -m) in
@@ -45,14 +95,6 @@ case $(uname -m) in
   aarch64|arm64) arch=arm64 ;;
   *) die 'Supported architectures are amd64 and arm64' ;;
 esac
-step "01  ·  Download and check release"
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-url=https://codeload.github.com/notmronionYT/onionbot/tar.gz/refs/heads/onion-vm
-curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$tmp/src.tgz"
-mkdir "$tmp/src"
-tar -xzf "$tmp/src.tgz" -C "$tmp/src" --strip-components=1
-check_release "$tmp/src"
 base=$HOME/.local/share/onion-vm
 cli=$HOME/.local/bin/onion-vm
 recover=$HOME/start-onion-vm.sh
@@ -61,45 +103,75 @@ if (( EUID == 0 )); then
   cli=/usr/local/bin/onion-vm
   recover=/root/start-onion-vm.sh
 fi
-for path in "$base" "$cli" "$recover"; do
-  [[ ! -e $path && ! -L $path ]] || die "Existing path $path. Use the existing recovery script or back up and relocate first."
-done
-step "02  ·  System tools and backup engine"
+resume=no
 run=()
-if (( EUID == 0 )); then
-  export DEBIAN_FRONTEND=noninteractive
-  if command -v apt-get >/dev/null; then
-    apt-get update
-    apt-get install -y --no-install-recommends ca-certificates restic rclone bubblewrap procps libarchive-tools git curl wget unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 python3 python3-venv python3-pip util-linux passwd coreutils
-
-  elif command -v apk >/dev/null; then
-    apk add --no-cache ca-certificates restic rclone bubblewrap procps libarchive bash git curl wget unzip zip tar gzip bzip2 xz 7zip build-base sqlite python3 py3-pip py3-virtualenv nodejs npm util-linux util-linux-misc coreutils
-
-  else
-    die 'Automatic system package setup requires apt or apk. Use an unprivileged account with dependencies installed.'
+token=
+warp=no
+if can_resume; then
+  resume=yes
+  step "05  ·  Resume unfinished installation"
+  echo "  Keeping the existing workspace, tunnel credentials and downloaded tools."
+  setup=$(mktemp)
+  trap 'rm -f -- "$setup"' EXIT
+  curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/notmronionYT/onionbot/onion-vm/ops/setup.sh -o "$setup"
+  bash -n "$setup"
+  if [[ -s $base/data/wgcf-account.toml || ${ONION_WARP:-} == yes ]]; then
+    warp=yes
+  elif [[ -t 0 || -t 1 ]] && { true </dev/tty; } 2>/dev/null; then
+    read -rp '  Enable WARP and accept https://www.cloudflare.com/application/terms/ ? [y/N] ' answer </dev/tty || answer=no
+    [[ $answer != [yY] && $answer != yes ]] || warp=yes
   fi
+else
+  for path in "$base" "$cli" "$recover"; do
+    [[ ! -e $path && ! -L $path ]] || die "Existing path $path. Use the existing recovery script or back up and relocate first."
+  done
+  step "01  ·  Download and check release"
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  url=https://codeload.github.com/notmronionYT/onionbot/tar.gz/refs/heads/onion-vm
+  curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$tmp/src.tgz"
+  mkdir "$tmp/src"
+  tar -xzf "$tmp/src.tgz" -C "$tmp/src" --strip-components=1
+  check_release "$tmp/src"
+  step "02  ·  System tools and backup engine"
+  run=()
+  if (( EUID == 0 )); then
+    export DEBIAN_FRONTEND=noninteractive
+    if command -v apt-get >/dev/null; then
+      apt-get update
+      apt-get install -y --no-install-recommends ca-certificates restic rclone bubblewrap procps libarchive-tools git curl wget unzip zip tar gzip bzip2 xz-utils p7zip-full unar build-essential sqlite3 python3 python3-venv python3-pip util-linux passwd coreutils
+
+    elif command -v apk >/dev/null; then
+      apk add --no-cache ca-certificates restic rclone bubblewrap procps libarchive bash git curl wget unzip zip tar gzip bzip2 xz 7zip build-base sqlite python3 py3-pip py3-virtualenv nodejs npm util-linux util-linux-misc coreutils
+
+    else
+      die 'Automatic system package setup requires apt or apk. Use an unprivileged account with dependencies installed.'
+    fi
+  fi
+  step "03  ·  Cloudflare connector"
+  mkdir "$tmp/bin"
+  source "$tmp/src/ops/binaries.sh"
+  connector=ready
+  if ! install_panel_binary cloudflared "$arch" "$tmp/bin" "$tmp/src"; then
+    connector=missing
+    echo '  Connector unavailable. Continuing locally. After installation run onion-vm tunnel to retry.'
+  fi
+  if ! install_panel_binary restic "$arch" "$tmp/bin" "$tmp/src"; then
+    echo '  Backup engine unavailable. Run onion-vm repair before using backups.'
+  fi
+  step "04  ·  Public access"
+  token= warp=no
+  if [[ -t 0 || -t 1 ]] && { true </dev/tty; } 2>/dev/null; then
+    if [[ $connector == ready ]]; then prompt_tunnel </dev/tty; fi
+    read -rp '  Enable WARP and accept https://www.cloudflare.com/application/terms/ ? [y/N] ' answer </dev/tty || answer=no
+    [[ $answer != [yY] && $answer != yes ]] || warp=yes
+  fi
+  step "05  ·  Panel account and runtime"
 fi
-step "03  ·  Cloudflare connector"
-mkdir "$tmp/bin"
-source "$tmp/src/ops/binaries.sh"
-connector=ready
-if ! install_panel_binary cloudflared "$arch" "$tmp/bin" "$tmp/src"; then
-  connector=missing
-  echo '  Connector unavailable. Continuing locally. After installation run onion-vm tunnel to retry.'
-fi
-if ! install_panel_binary restic "$arch" "$tmp/bin" "$tmp/src"; then
-  echo '  Backup engine unavailable. Run onion-vm repair before using backups.'
-fi
-step "04  ·  Public access"
-token= warp=no
-if [[ -t 0 || -t 1 ]] && { true </dev/tty; } 2>/dev/null; then
-  if [[ $connector == ready ]]; then prompt_tunnel </dev/tty; fi
-  read -rp '  Enable WARP and accept https://www.cloudflare.com/application/terms/ ? [y/N] ' answer </dev/tty || answer=no
-  [[ $answer != [yY] && $answer != yes ]] || warp=yes
-fi
-step "05  ·  Panel account and runtime"
 if (( EUID == 0 )); then
-  if command -v apt-get >/dev/null; then
+  if id onionvm >/dev/null 2>&1; then
+    [[ $(awk -F: '$1=="onionvm"{print $6":"$7}' /etc/passwd) == "$base:/bin/false" ]] || die "Unexpected onionvm account. Existing account left untouched."
+  elif command -v apt-get >/dev/null; then
     useradd -r -U -M -d "$base" -s /bin/false onionvm
   else
     adduser -S -D -H -h "$base" -s /bin/false onionvm
@@ -115,31 +187,40 @@ if (( EUID == 0 )); then
   fi
   uid=$(id -u onionvm)
   gid=$(id -g onionvm)
-  run=(setpriv --reuid="$uid" --regid="$gid" --init-groups env -i HOME="$base" USER=onionvm PATH=/usr/local/bin:/usr/bin:/bin)
+  service_runner "$uid" "$gid"
 else
   echo 'Non-root installation uses preinstalled OS packages.'
 fi
-for tool in git python3 sqlite3 zip unzip flock timeout tar wget gzip bzip2 xz make g++ ; do
-  command -v "$tool" >/dev/null || die "Missing dependency $tool"
-done
-command -v 7z >/dev/null || command -v 7zz >/dev/null || die '7zip required'
-mkdir -p "$base"
-(umask 022; mkdir -p "$(dirname "$cli")")
-mv "$tmp/src" "$base/app"
-mkdir "$base/data"
-mv "$tmp/bin" "$base/bin"
-if [[ -n $token ]]; then printf '%s' "$token" > "$base/data/tunnel.token"; chmod 600 "$base/data/tunnel.token"; fi
-unset token
-if (( EUID == 0 )); then chown -R "$uid:$gid" "$base"; fi
+if [[ $resume == no ]]; then
+  for tool in git python3 sqlite3 zip unzip flock timeout tar wget gzip bzip2 xz make g++ ; do
+    command -v "$tool" >/dev/null || die "Missing dependency $tool"
+  done
+  command -v 7z >/dev/null || command -v 7zz >/dev/null || die '7zip required'
+  mkdir -p "$base"
+  (umask 022; mkdir -p "$(dirname "$cli")")
+  mv "$tmp/src" "$base/app"
+  mkdir "$base/data"
+  mv "$tmp/bin" "$base/bin"
+  if [[ -n $token ]]; then printf '%s' "$token" > "$base/data/tunnel.token"; chmod 600 "$base/data/tunnel.token"; fi
+  unset token
+  if (( EUID == 0 )); then chown -R "$uid:$gid" "$base"; fi
+else
+  "${run[@]}" /bin/sh -c 'test -w "$1/data" && test -r "$1/app/ops/control.sh"' sh "$base" || die "Service account cannot access existing files."
+fi
+launcher=$(mktemp "$cli.XXXXXXXX")
 {
   echo '#!/usr/bin/env bash'
   printf 'exec '
   if (( EUID == 0 )); then printf '%q ' "${run[@]}"; fi
   printf 'env PANEL_HOME=%q bash %q "$@"\n' "$base" "$base/app/ops/control.sh"
-} > "$cli"
-chmod 700 "$cli"
+} > "$launcher"
+chmod 700 "$launcher"
+mv -f "$launcher" "$cli"
 printf '#!/usr/bin/env bash\nexec %q start\n' "$cli" > "$recover"
 chmod 700 "$recover"
+if [[ $resume == yes ]]; then
+  "${run[@]}" env PANEL_HOME="$base" bash -c 'set -e; temp=$(mktemp "$PANEL_HOME/app/ops/setup.XXXXXX"); cat >"$temp"; mv "$temp" "$PANEL_HOME/app/ops/setup.sh"' <"$setup"
+fi
 "${run[@]}" env PANEL_HOME="$base" bash "$base/app/ops/setup.sh" "$arch" "$warp"
 step "06  ·  Launch and verify"
 password=$("$cli" init-admin)
